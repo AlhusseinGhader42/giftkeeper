@@ -34,6 +34,18 @@ public final class GiftKeeperService {
     }
 
     public Person addPerson(String name) {
+        // normalize in the same way Person does (trim). Person will validate null/blank.
+        String normalized = (name == null) ? null : name.trim();
+
+        if (normalized != null && !normalized.isBlank()) {
+            boolean exists = people.findAll().stream()
+                    .anyMatch(p -> p.name().equalsIgnoreCase(normalized));
+
+            if (exists) {
+                throw new IllegalStateException("Person '" + normalized + "' already exists");
+            }
+        }
+
         Person p = new Person(name);
         return people.save(p);
     }
