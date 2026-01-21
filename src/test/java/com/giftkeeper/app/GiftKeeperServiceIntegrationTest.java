@@ -2,6 +2,7 @@ package com.giftkeeper.app;
 
 import com.giftkeeper.domain.*;
 import com.giftkeeper.port.FakeClock;
+import com.giftkeeper.repository.InMemoryGiftIdeaRepository;
 import com.giftkeeper.repository.InMemoryOccasionRepository;
 import com.giftkeeper.repository.InMemoryPersonRepository;
 import org.junit.jupiter.api.Test;
@@ -18,12 +19,16 @@ final class GiftKeeperServiceIntegrationTest {
     void shouldCreatePersonAndOccasionAndReturnUpcomingReminders() {
         FakeClock clock = new FakeClock(LocalDate.of(2026, 1, 1));
 
-        InMemoryPersonRepository people = new InMemoryPersonRepository();
-        InMemoryOccasionRepository occasions = new InMemoryOccasionRepository();
+        var people = new InMemoryPersonRepository();
+        var occasions = new InMemoryOccasionRepository();
+        var ideas = new InMemoryGiftIdeaRepository();
 
         ReminderPolicy policy = new ReminderPolicy(Set.of(7, 1));
 
-        GiftKeeperService service = new GiftKeeperService(people, occasions, new ReminderEngine(clock), policy, clock);
+        GiftKeeperService service = new GiftKeeperService(
+                people, occasions, ideas,
+                new ReminderEngine(clock), policy, clock
+        );
 
         Person alice = service.addPerson("Alice");
         service.addOccasion(alice, OccasionType.BIRTHDAY, LocalDate.of(2026, 1, 10));
@@ -39,11 +44,16 @@ final class GiftKeeperServiceIntegrationTest {
     void shouldReturnEmptyWhenAllReminderDatesAreInThePastEvenIfOccasionIsInTheFuture() {
         FakeClock clock = new FakeClock(LocalDate.of(2026, 1, 10));
 
-        InMemoryPersonRepository people = new InMemoryPersonRepository();
-        InMemoryOccasionRepository occasions = new InMemoryOccasionRepository();
+        var people = new InMemoryPersonRepository();
+        var occasions = new InMemoryOccasionRepository();
+        var ideas = new InMemoryGiftIdeaRepository();
 
         ReminderPolicy policy = new ReminderPolicy(Set.of(7));
-        GiftKeeperService service = new GiftKeeperService(people, occasions, new ReminderEngine(clock), policy, clock);
+
+        GiftKeeperService service = new GiftKeeperService(
+                people, occasions, ideas,
+                new ReminderEngine(clock), policy, clock
+        );
 
         Person bob = service.addPerson("Bob");
         service.addOccasion(bob, OccasionType.WEDDING, LocalDate.of(2026, 1, 12));
@@ -55,11 +65,16 @@ final class GiftKeeperServiceIntegrationTest {
     void shouldRejectDuplicatePersonNamesIgnoringWhitespace() {
         FakeClock clock = new FakeClock(LocalDate.of(2026, 1, 1));
 
-        InMemoryPersonRepository people = new InMemoryPersonRepository();
-        InMemoryOccasionRepository occasions = new InMemoryOccasionRepository();
+        var people = new InMemoryPersonRepository();
+        var occasions = new InMemoryOccasionRepository();
+        var ideas = new InMemoryGiftIdeaRepository();
+
         ReminderPolicy policy = new ReminderPolicy(Set.of(1));
 
-        GiftKeeperService service = new GiftKeeperService(people, occasions, new ReminderEngine(clock), policy, clock);
+        GiftKeeperService service = new GiftKeeperService(
+                people, occasions, ideas,
+                new ReminderEngine(clock), policy, clock
+        );
 
         service.addPerson("  Alice  ");
 
