@@ -1,23 +1,32 @@
 package com.giftkeeper.repository;
 
 import com.giftkeeper.domain.Person;
-import com.giftkeeper.port.PersonRepository;
+import com.giftkeeper.port.PersonRepositoryPort;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
-public final class InMemoryPersonRepository implements PersonRepository {
-    private final List<Person> people = new ArrayList<>();
+public class InMemoryPersonRepository implements PersonRepositoryPort {
+
+    private final Map<UUID, Person> store = new LinkedHashMap<>();
 
     @Override
     public Person save(Person person) {
-        if (person == null) throw new IllegalArgumentException("person must not be null");
-        people.add(person);
+        store.put(person.id(), person);
         return person;
     }
 
     @Override
+    public Optional<Person> findById(UUID id) {
+        return Optional.ofNullable(store.get(id));
+    }
+
+    @Override
     public List<Person> findAll() {
-        return List.copyOf(people);
+        return new ArrayList<>(store.values());
+    }
+
+    @Override
+    public void deleteById(UUID id) {
+        store.remove(id);
     }
 }

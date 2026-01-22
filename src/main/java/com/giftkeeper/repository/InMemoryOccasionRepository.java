@@ -1,43 +1,35 @@
 package com.giftkeeper.repository;
 
 import com.giftkeeper.domain.Occasion;
-import com.giftkeeper.port.OccasionRepository;
+import com.giftkeeper.port.OccasionRepositoryPort;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
-public final class InMemoryOccasionRepository implements OccasionRepository {
+public class InMemoryOccasionRepository implements OccasionRepositoryPort {
 
-    private final List<Occasion> items = new ArrayList<>();
+    private final Map<UUID, Occasion> store = new LinkedHashMap<>();
 
     @Override
-    public void save(Occasion occasion) {
-        if (occasion == null)
-            throw new IllegalArgumentException("occasion must not be null");
-        // replace if same id exists
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).id().equals(occasion.id())) {
-                items.set(i, occasion);
-                return;
-            }
-        }
-        items.add(occasion);
+    public Occasion save(Occasion occasion) {
+        store.put(occasion.id(), occasion);
+        return occasion;
     }
 
     @Override
-    public Occasion findById(UUID id) {
-        if (id == null)
-            return null;
-        for (Occasion o : items) {
-            if (o.id().equals(id))
-                return o;
-        }
-        return null;
+    public Optional<Occasion> findById(UUID id) {
+        return Optional.ofNullable(store.get(id));
     }
 
     @Override
-    public List<Occasion> findAll() {
-        return List.copyOf(items);
+    public List<Occasion> findByPersonId(UUID personId) {
+        return store.values().stream()
+                .filter(o -> o.personId().equals(personId))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public void deleteById(UUID id) {
+        store.remove(id);
     }
 }

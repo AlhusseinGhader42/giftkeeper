@@ -1,52 +1,82 @@
 package com.giftkeeper.domain;
 
-import com.giftkeeper.port.FakeClock;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDate;
+import java.math.BigDecimal;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-final class GiftIdeaTest {
+class GiftIdeaTest {
 
-    private Occasion sampleOccasion() {
-        FakeClock clock = new FakeClock(LocalDate.of(2026, 1, 1));
-        Person p = new Person("Alice");
-        return new Occasion(p, OccasionType.BIRTHDAY, LocalDate.of(2026, 1, 10), clock);
+    @Test
+    void create_defaultStatusIdea() {
+        UUID occasionId = UUID.randomUUID();
+        GiftIdea g = GiftIdea.create(occasionId, "Book", "nice", BigDecimal.TEN);
+
+        assertNotNull(g.id());
+        assertEquals(occasionId, g.occasionId());
+        assertEquals("Book", g.title());
+        assertEquals("nice", g.description());
+        assertEquals(BigDecimal.TEN, g.estimatedCost());
+        assertEquals(GiftStatus.IDEA, g.status());
     }
 
     @Test
-    void shouldRejectNullOrBlankTitle() {
-        Occasion o = sampleOccasion();
-        assertThrows(IllegalArgumentException.class, () -> new GiftIdea(o, null, null, null));
-        assertThrows(IllegalArgumentException.class, () -> new GiftIdea(o, "   ", null, null));
+    void rejectsNegativeCost() {
+        UUID occasionId = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class,
+                () -> GiftIdea.create(occasionId, "X", null, new BigDecimal("-0.01")));
+    }
+
+    // ===== Added to kill NO_COVERAGE in GiftIdea =====
+
+    @Test
+    void rejectsBlankTitle() {
+        UUID occasionId = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class,
+                () -> GiftIdea.create(occasionId, "   ", "d", BigDecimal.ZERO));
     }
 
     @Test
-    void shouldAllowNullUrl() {
-        Occasion o = sampleOccasion();
-        GiftIdea g = new GiftIdea(o, "Book", null, null);
-        assertNull(g.url());
+    void rejectsTooLongTitle() {
+        UUID occasionId = UUID.randomUUID();
+        String tooLong = "T".repeat(121);
+        assertThrows(IllegalArgumentException.class,
+                () -> GiftIdea.create(occasionId, tooLong, "d", BigDecimal.ONE));
     }
 
     @Test
-    void shouldRejectNonHttpUrl() {
-        Occasion o = sampleOccasion();
-        assertThrows(IllegalArgumentException.class, () -> new GiftIdea(o, "Camera", "ftp://bad", 1000));
-        assertThrows(IllegalArgumentException.class, () -> new GiftIdea(o, "Camera", "file:///x", 1000));
+    void rejectsTooLongDescription_whenNonNull() {
+        UUID occasionId = UUID.randomUUID();
+        String tooLong = "x".repeat(501);
+        assertThrows(IllegalArgumentException.class,
+                () -> GiftIdea.create(occasionId, "Ok", tooLong, BigDecimal.ONE));
     }
 
     @Test
-    void shouldRejectNegativePrice() {
-        Occasion o = sampleOccasion();
-        assertThrows(IllegalArgumentException.class, () -> new GiftIdea(o, "Headphones", "https://example.com", -1));
+    void allowsZeroCost() {
+        UUID occasionId = UUID.randomUUID();
+        GiftIdea g = GiftIdea.create(occasionId, "Free", null, BigDecimal.ZERO);
+        assertEquals(BigDecimal.ZERO, g.estimatedCost());
     }
 
     @Test
-    void shouldTrimTitleAndUrl() {
-        Occasion o = sampleOccasion();
-        GiftIdea g = new GiftIdea(o, "  Headphones  ", "  https://example.com/x  ", 9900);
-        assertEquals("Headphones", g.title());
-        assertEquals("https://example.com/x", g.url());
+    void withStatus_changesStatus() {
+        UUID occasionId = UUID.randomUUID();
+        GiftIdea g = GiftIdea.create(occasionId, "Item", null, BigDecimal.ONE);
+
+        GiftIdea updated = g.withStatus(GiftStatus.PURCHASED);
+
+        assertEquals(g.id(), updated.id());
+        assertEquals(GiftStatus.PURCHASED, updated.status());
+    }
+
+    @Test
+    void withStatus_rejectsNullStatus() {
+        UUID occasionId = UUID.randomUUID();
+        GiftIdea g = GiftIdea.create(occasionId, "Item", null, BigDecimal.ONE);
+
+        assertThrows(NullPointerException.class, () -> g.withStatus(null));
     }
 }

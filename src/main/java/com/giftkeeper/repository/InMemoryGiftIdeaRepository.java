@@ -1,54 +1,35 @@
 package com.giftkeeper.repository;
 
 import com.giftkeeper.domain.GiftIdea;
-import com.giftkeeper.domain.Occasion;
-import com.giftkeeper.port.GiftIdeaRepository;
+import com.giftkeeper.port.GiftIdeaRepositoryPort;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+import java.util.stream.Collectors;
 
-public final class InMemoryGiftIdeaRepository implements GiftIdeaRepository {
+public class InMemoryGiftIdeaRepository implements GiftIdeaRepositoryPort {
 
-    private final List<GiftIdea> items = new ArrayList<>();
+    private final Map<UUID, GiftIdea> store = new LinkedHashMap<>();
 
     @Override
-    public void save(GiftIdea idea) {
-        if (idea == null)
-            throw new IllegalArgumentException("idea must not be null");
-        items.add(idea);
+    public GiftIdea save(GiftIdea giftIdea) {
+        store.put(giftIdea.id(), giftIdea);
+        return giftIdea;
     }
 
     @Override
-    public List<GiftIdea> findByPersonName(String personName) {
-        if (personName == null)
-            throw new IllegalArgumentException("personName must not be null");
-        String needle = personName.trim();
-
-        List<GiftIdea> out = new ArrayList<>();
-        for (GiftIdea g : items) {
-            if (g == null)
-                continue;
-            if (g.occasion() == null || g.occasion().person() == null)
-                continue;
-            if (g.occasion().person().name().equalsIgnoreCase(needle)) {
-                out.add(g);
-            }
-        }
-        return List.copyOf(out);
+    public Optional<GiftIdea> findById(UUID id) {
+        return Optional.ofNullable(store.get(id));
     }
 
     @Override
-    public List<GiftIdea> findByOccasion(Occasion occasion) {
-        if (occasion == null)
-            throw new IllegalArgumentException("occasion must not be null");
+    public List<GiftIdea> findByOccasionId(UUID occasionId) {
+        return store.values().stream()
+                .filter(g -> g.occasionId().equals(occasionId))
+                .collect(Collectors.toList());
+    }
 
-        List<GiftIdea> out = new ArrayList<>();
-        for (GiftIdea g : items) {
-            if (g == null)
-                continue;
-            if (occasion.equals(g.occasion()))
-                out.add(g);
-        }
-        return List.copyOf(out);
+    @Override
+    public void deleteById(UUID id) {
+        store.remove(id);
     }
 }

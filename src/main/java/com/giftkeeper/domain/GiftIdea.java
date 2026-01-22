@@ -1,53 +1,43 @@
 package com.giftkeeper.domain;
 
-public final class GiftIdea {
-    private final Occasion occasion;
-    private final String title;
-    private final String url;          // nullable
-    private final Integer priceCents;  // nullable
+import java.math.BigDecimal;
+import java.util.Objects;
+import java.util.UUID;
 
-    public GiftIdea(Occasion occasion, String title, String url, Integer priceCents) {
-        if (occasion == null) throw new IllegalArgumentException("occasion must not be null");
-
-        if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be blank");
-        }
+public record GiftIdea(
+        UUID id,
+        UUID occasionId,
+        String title,
+        String description,
+        BigDecimal estimatedCost,
+        GiftStatus status) {
+    public GiftIdea {
+        Objects.requireNonNull(id, "id must not be null");
+        Objects.requireNonNull(occasionId, "occasionId must not be null");
+        Objects.requireNonNull(title, "title must not be null");
+        Objects.requireNonNull(estimatedCost, "estimatedCost must not be null");
+        Objects.requireNonNull(status, "status must not be null");
 
         String t = title.trim();
+        if (t.isEmpty())
+            throw new IllegalArgumentException("title must not be blank");
+        if (t.length() > 120)
+            throw new IllegalArgumentException("title must be <= 120 characters");
 
-        if (url != null) {
-            String u = url.trim();
-            if (u.isEmpty()) throw new IllegalArgumentException("url must not be blank when provided");
-            if (!(u.startsWith("http://") || u.startsWith("https://"))) {
-                throw new IllegalArgumentException("url must start with http:// or https://");
-            }
-            this.url = u;
-        } else {
-            this.url = null;
+        if (description != null && description.trim().length() > 500) {
+            throw new IllegalArgumentException("description must be <= 500 characters");
         }
 
-        if (priceCents != null && priceCents < 0) {
-            throw new IllegalArgumentException("priceCents must be >= 0");
+        if (estimatedCost.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("estimatedCost must be >= 0");
         }
-
-        this.occasion = occasion;
-        this.title = t;
-        this.priceCents = priceCents;
     }
 
-    public Occasion occasion() {
-        return occasion;
+    public static GiftIdea create(UUID occasionId, String title, String description, BigDecimal estimatedCost) {
+        return new GiftIdea(UUID.randomUUID(), occasionId, title, description, estimatedCost, GiftStatus.IDEA);
     }
 
-    public String title() {
-        return title;
-    }
-
-    public String url() {
-        return url;
-    }
-
-    public Integer priceCents() {
-        return priceCents;
+    public GiftIdea withStatus(GiftStatus newStatus) {
+        return new GiftIdea(id, occasionId, title, description, estimatedCost, newStatus);
     }
 }

@@ -1,0 +1,38 @@
+name: Mutation Testing (PIT)
+
+on:
+  workflow_dispatch:
+  # إذا تريد تشغيله تلقائياً على main فقط، فك التعليق:
+  # push:
+  #   branches: [ "main", "master" ]
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    name: PIT Mutation Coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Maven Verify (mutation profile)
+        run: mvn -B -ntp clean verify -Pmutation
+
+      - name: Upload PIT report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report
+          path: target/pit-reports
+          if-no-files-found: warn
