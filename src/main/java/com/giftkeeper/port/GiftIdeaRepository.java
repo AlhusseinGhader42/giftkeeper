@@ -6,6 +6,10 @@ import com.giftkeeper.domain.Occasion;
 import java.util.List;
 
 public interface GiftIdeaRepository {
-    GiftIdea save(GiftIdea idea);
+
+    void save(GiftIdea idea);
+
+    List<GiftIdea> findByPersonName(String personName);
+
     List<GiftIdea> findByOccasion(Occasion occasion);
 }
