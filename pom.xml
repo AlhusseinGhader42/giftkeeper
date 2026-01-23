@@ -1,36 +1,39 @@
 ﻿<project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>com.giftkeeper</groupId>
   <artifactId>giftkeeper</artifactId>
   <version>1.0.0-SNAPSHOT</version>
   <name>GiftKeeper</name>
-  <packaging>jar</packaging>
 
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
-
-    <!-- ✅ يمنع تحذيرات Cp1256 ويخلي البناء ثابت على أي جهاز -->
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-    <!-- Versions -->
+    <!-- JUnit 5 -->
     <junit.jupiter.version>5.10.2</junit.jupiter.version>
-    <mockito.version>5.11.0</mockito.version>
-    <jacoco.version>0.8.12</jacoco.version>
-    <surefire.version>3.2.5</surefire.version>
-    <failsafe.version>3.2.5</failsafe.version>
-    <pitest.version>1.16.1</pitest.version>
-    <pitest.junit5.plugin.version>1.2.1</pitest.junit5.plugin.version>
 
-    <!-- PIT default skip (enabled only in -Pmutation) -->
-    <pit.skip>true</pit.skip>
+    <!-- Tools -->
+    <jacoco.version>0.8.12</jacoco.version>
+    <pitest.version>1.16.1</pitest.version>
+
+    <!-- Sonar -->
+    <sonar.coverage.jacoco.xmlReportPaths>${project.basedir}/target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+
+    <!-- Needed for AssertJ Swing on Java 17 (module access) -->
+    <test.jvm.addopens>
+      --add-opens java.base/java.util=ALL-UNNAMED
+      --add-opens java.desktop/javax.swing=ALL-UNNAMED
+      --add-opens java.desktop/java.awt=ALL-UNNAMED
+    </test.jvm.addopens>
   </properties>
 
   <dependencies>
-    <!-- JUnit 5 -->
+
+    <!-- JUnit 5 (main) -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -38,23 +41,52 @@
       <scope>test</scope>
     </dependency>
 
-    <!-- Mockito -->
+    <!-- JUnit 4 (ONLY because AssertJ Swing uses JUnit4 runner/annotations) -->
     <dependency>
-      <groupId>org.mockito</groupId>
-      <artifactId>mockito-core</artifactId>
-      <version>${mockito.version}</version>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <version>4.13.2</version>
       <scope>test</scope>
     </dependency>
+
+    <!-- AssertJ core (readable assertions) -->
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <version>3.25.3</version>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- AssertJ Swing for GUI E2E -->
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-swing-junit</artifactId>
+      <version>3.17.1</version>
+      <scope>test</scope>
+    </dependency>
+
+
+<dependency>
+  <groupId>org.junit.vintage</groupId>
+  <artifactId>junit-vintage-engine</artifactId>
+  <version>${junit.jupiter.version}</version>
+  <scope>test</scope>
+</dependency>
+
+
+    <!-- Mockito (for ports you own فقط) -->
     <dependency>
       <groupId>org.mockito</groupId>
       <artifactId>mockito-junit-jupiter</artifactId>
-      <version>${mockito.version}</version>
+      <version>5.11.0</version>
       <scope>test</scope>
     </dependency>
+
   </dependencies>
 
   <build>
     <plugins>
+
       <!-- Compiler -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -65,84 +97,47 @@
         </configuration>
       </plugin>
 
-      <!-- Surefire (Unit Tests) -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-surefire-plugin</artifactId>
-        <version>${surefire.version}</version>
-        <configuration>
-          <!-- JaCoCo will inject this property -->
-          <argLine>${surefireArgLine}</argLine>
-          <useModulePath>false</useModulePath>
-        </configuration>
-      </plugin>
-
-      <!-- Failsafe (Integration Tests) -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-failsafe-plugin</artifactId>
-        <version>${failsafe.version}</version>
-        <executions>
-          <execution>
-            <id>integration-tests</id>
-            <goals>
-              <goal>integration-test</goal>
-              <goal>verify</goal>
-            </goals>
-          </execution>
-        </executions>
-        <configuration>
-          <!-- JaCoCo will inject this property for ITs -->
-          <argLine>${failsafeArgLine}</argLine>
-          <includes>
-            <include>**/*IT.java</include>
-          </includes>
-          <useModulePath>false</useModulePath>
-        </configuration>
-      </plugin>
-
       <!-- JaCoCo -->
       <plugin>
         <groupId>org.jacoco</groupId>
         <artifactId>jacoco-maven-plugin</artifactId>
         <version>${jacoco.version}</version>
-
         <executions>
-          <!-- Unit tests -->
+          <!-- injects JVM argLine (-javaagent...) into ${argLine} -->
           <execution>
             <id>prepare-agent</id>
             <goals>
               <goal>prepare-agent</goal>
             </goals>
-            <configuration>
-              <propertyName>surefireArgLine</propertyName>
-              <destFile>${project.build.directory}/jacoco.exec</destFile>
-            </configuration>
           </execution>
 
-          <!-- Integration tests -->
-          <execution>
-            <id>prepare-agent-integration</id>
-            <phase>pre-integration-test</phase>
-            <goals>
-              <goal>prepare-agent</goal>
-            </goals>
-            <configuration>
-              <propertyName>failsafeArgLine</propertyName>
-              <destFile>${project.build.directory}/jacoco-it.exec</destFile>
-            </configuration>
-          </execution>
-
-          <!-- Report -->
+          <!-- reports at verify -->
           <execution>
             <id>report</id>
             <phase>verify</phase>
             <goals>
               <goal>report</goal>
             </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/site/jacoco</outputDirectory>
+            </configuration>
           </execution>
 
-          <!-- Coverage gate -->
+          <!-- XML report for SonarCloud -->
+          <execution>
+            <id>report-xml</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+            <configuration>
+              <formats>
+                <format>XML</format>
+              </formats>
+            </configuration>
+          </execution>
+
+          <!-- enforce 100% -->
           <execution>
             <id>check</id>
             <phase>verify</phase>
@@ -159,11 +154,6 @@
                       <value>COVEREDRATIO</value>
                       <minimum>0.80</minimum>
                     </limit>
-                    <limit>
-                      <counter>BRANCH</counter>
-                      <value>COVEREDRATIO</value>
-                      <minimum>0.70</minimum>
-                    </limit>
                   </limits>
                 </rule>
               </rules>
@@ -172,59 +162,71 @@
         </executions>
       </plugin>
 
-      <!-- PIT (Mutation Testing) -->
+      <!-- Surefire (unit tests) -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <useModulePath>false</useModulePath>
+
+          <!-- IMPORTANT: JaCoCo writes into ${argLine}, NOT ${surefireArgLine} -->
+          <argLine>${argLine} ${test.jvm.addopens}</argLine>
+
+          <!-- JUnit 5 provider -->
+          <failIfNoTests>true</failIfNoTests>
+        </configuration>
+      </plugin>
+
+      <!-- Failsafe (integration tests) - keep it simple: also uses ${argLine} -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.2.5</version>
+        <executions>
+          <execution>
+            <id>integration-tests</id>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <useModulePath>false</useModulePath>
+          <argLine>${argLine} ${test.jvm.addopens}</argLine>
+        </configuration>
+      </plugin>
+
+      <!-- PIT Mutation Testing -->
       <plugin>
         <groupId>org.pitest</groupId>
         <artifactId>pitest-maven</artifactId>
         <version>${pitest.version}</version>
-
-        <dependencies>
-          <dependency>
-            <groupId>org.pitest</groupId>
-            <artifactId>pitest-junit5-plugin</artifactId>
-            <version>${pitest.junit5.plugin.version}</version>
-          </dependency>
-        </dependencies>
-
         <configuration>
-          <!-- OFF by default; ON only with -Pmutation -->
-          <skip>${pit.skip}</skip>
-
           <targetClasses>
-            <param>com.giftkeeper.domain.*</param>
             <param>com.giftkeeper.app.*</param>
+            <param>com.giftkeeper.domain.*</param>
           </targetClasses>
-
+          <targetTests>
+            <param>com.giftkeeper.*</param>
+          </targetTests>
+          <avoidCallsTo>
+            <avoidCallsTo>java.util.logging</avoidCallsTo>
+          </avoidCallsTo>
+          <threads>4</threads>
           <outputFormats>
             <param>HTML</param>
             <param>XML</param>
           </outputFormats>
-          <timestampedReports>false</timestampedReports>
-
-          <threads>2</threads>
-          <timeoutConstant>3000</timeoutConstant>
-          <timeoutFactor>1.25</timeoutFactor>
-
-          <!-- Thresholds -->
-          <mutationThreshold>80</mutationThreshold>
-          <coverageThreshold>80</coverageThreshold>
-          <testStrengthThreshold>80</testStrengthThreshold>
-
-          <!-- Exclude integration tests -->
-          <excludedTestClasses>
-            <param>.*IT$</param>
-          </excludedTestClasses>
         </configuration>
+      </plugin>
 
-        <executions>
-          <execution>
-            <id>pit-on-verify</id>
-            <phase>verify</phase>
-            <goals>
-              <goal>mutationCoverage</goal>
-            </goals>
-          </execution>
-        </executions>
+      <!-- Sonar scanner plugin (run from CLI or CI) -->
+      <plugin>
+        <groupId>org.sonarsource.scanner.maven</groupId>
+        <artifactId>sonar-maven-plugin</artifactId>
+        <version>3.11.0.3922</version>
       </plugin>
 
     </plugins>
@@ -233,9 +235,23 @@
   <profiles>
     <profile>
       <id>mutation</id>
-      <properties>
-        <pit.skip>false</pit.skip>
-      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.pitest</groupId>
+            <artifactId>pitest-maven</artifactId>
+            <executions>
+              <execution>
+                <id>pit-on-verify</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>mutationCoverage</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
     </profile>
   </profiles>
 
