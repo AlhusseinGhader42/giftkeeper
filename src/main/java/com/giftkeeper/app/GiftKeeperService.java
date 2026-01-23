@@ -34,7 +34,6 @@ public class GiftKeeperService {
     }
 
     public Occasion addOccasion(UUID personId, OccasionType type, java.time.LocalDate date, String note) {
-        // basic guard: person must exist
         persons.findById(personId).orElseThrow(() -> new IllegalArgumentException("person not found: " + personId));
         Occasion o = Occasion.create(personId, type, date, note);
         return occasions.save(o);
@@ -43,10 +42,11 @@ public class GiftKeeperService {
     public GiftIdea addGiftIdea(UUID occasionId, String title, String description, BigDecimal estimatedCost) {
         occasions.findById(occasionId)
                 .orElseThrow(() -> new IllegalArgumentException("occasion not found: " + occasionId));
+
         GiftIdea g = GiftIdea.create(occasionId, title, description, estimatedCost);
         GiftIdea saved = giftIdeas.save(g);
 
-        history.append(GiftHistoryEntry.create(saved.id(), clock.now(), "CREATED", "Gift idea created"));
+        history.append(GiftHistoryEntry.at(saved.id(), clock.now(), GiftHistoryAction.CREATED, "Gift idea created"));
         return saved;
     }
 
@@ -55,11 +55,11 @@ public class GiftKeeperService {
                 .orElseThrow(() -> new IllegalArgumentException("giftIdea not found: " + giftIdeaId));
 
         GiftIdea updated = existing.withStatus(newStatus);
-        giftIdeas.save(updated);
+        GiftIdea saved = giftIdeas.save(updated);
 
-        history.append(
-                GiftHistoryEntry.create(updated.id(), clock.now(), "STATUS_CHANGED", "New status: " + newStatus));
-        return updated;
+        history.append(GiftHistoryEntry.at(saved.id(), clock.now(), GiftHistoryAction.STATUS_CHANGED,
+                existing.status() + " -> " + newStatus));
+        return saved;
     }
 
     public List<GiftIdea> listGiftIdeas(UUID occasionId) {

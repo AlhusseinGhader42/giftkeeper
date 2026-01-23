@@ -1,36 +1,106 @@
 package com.giftkeeper.app;
 
-import com.giftkeeper.domain.GiftIdea;
+import com.giftkeeper.domain.*;
+import com.giftkeeper.port.*;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.stream.Collectors;
 
+/**
+ * Real Wishlist Sharing service (no reflection, no skipping).
+ *
+ * Contract:
+ * - createShare(personId) => returns ShareLink(token, expiresAt)
+ * - viewSharedWishlist(token) => returns SharedWishlistView (person + wishlist
+ * gift ideas)
+ *
+ * Wishlist is defined as GiftIdeas with status IDEA or SHORTLISTED.
+ */
 public class WishlistSharingService {
 
-    // نسخة بسيطة أكاديمية: "token" قابل للمشاركة يمثل occasionId
-    public String generateShareToken(UUID occasionId) {
-        Objects.requireNonNull(occasionId, "occasionId must not be null");
-        return "share:" + occasionId;
+    public static final Duration DEFAULT_TTL = Duration.ofDays(7);
+
+    private final PersonRepositoryPort persons;
+    private final OccasionRepositoryPort occasions;
+    private final GiftIdeaRepositoryPort giftIdeas;
+    private final WishlistShareRepositoryPort shares;
+    private final ClockPort clock;
+    private final Duration ttl;
+
+    public WishlistSharingService(PersonRepositoryPort persons,
+            OccasionRepositoryPort occasions,
+            GiftIdeaRepositoryPort giftIdeas,
+            WishlistShareRepositoryPort shares,
+            ClockPort clock) {
+        this(persons, occasions, giftIdeas, shares, clock, DEFAULT_TTL);
     }
 
-    public UUID parseShareToken(String token) {
-        Objects.requireNonNull(token, "token must not be null");
-        if (!token.startsWith("share:"))
-            throw new IllegalArgumentException("invalid token");
-        return UUID.fromString(token.substring("share:".length()));
-    }
-
-    public String renderWishlistText(List<GiftIdea> ideas) {
-        Objects.requireNonNull(ideas, "ideas must not be null");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < ideas.size(); i++) {
-            GiftIdea g = ideas.get(i);
-            sb.append(i + 1).append(". ").append(g.title())
-                    .append(" (").append(g.status()).append(")")
-                    .append(" ~ ").append(g.estimatedCost())
-                    .append("\n");
+    public WishlistSharingService(PersonRepositoryPort persons,
+            OccasionRepositoryPort occasions,
+            GiftIdeaRepositoryPort giftIdeas,
+            WishlistShareRepositoryPort shares,
+            ClockPort clock,
+            Duration ttl) {
+        this.persons = Objects.requireNonNull(persons, "persons must not be null");
+        this.occasions = Objects.requireNonNull(occasions, "occasions must not be null");
+        this.giftIdeas = Objects.requireNonNull(giftIdeas, "giftIdeas must not be null");
+        this.shares = Objects.requireNonNull(shares, "shares must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.ttl = Objects.requireNonNull(ttl, "ttl must not be null");
+        if (ttl.isZero() || ttl.isNegative()) {
+            throw new IllegalArgumentException("ttl must be positive");
         }
-        return sb.toString();
+    }
+
+    public record ShareLink(String token, Instant expiresAt) {
+    }
+
+    public record SharedWishlistView(Person person, List<GiftIdea> wishlistItems) {
+    }
+
+    public ShareLink createShare(UUID personId) {
+        Objects.requireNonNull(personId, "personId must not be null");
+
+        // guard
+        Person p = persons.findById(personId)
+                .orElseThrow(() -> new IllegalArgumentException("person not found: " + personId));
+
+        Instant now = clock.now();
+        Instant expiresAt = now.plus(ttl);
+        String token = UUID.randomUUID().toString();
+
+        shares.save(new WishlistShareRepositoryPort.ShareRecord(token, p.id(), now, expiresAt));
+
+        return new ShareLink(token, expiresAt);
+    }
+
+    public SharedWishlistView viewSharedWishlist(String token) {
+        Objects.requireNonNull(token, "token must not be null");
+        String t = token.trim();
+        if (t.isEmpty())
+            throw new IllegalArgumentException("token must not be blank");
+
+        WishlistShareRepositoryPort.ShareRecord rec = shares.findByToken(t)
+                .orElseThrow(() -> new IllegalArgumentException("invalid token"));
+
+        Instant now = clock.now();
+        if (now.isAfter(rec.expiresAt())) {
+            throw new IllegalArgumentException("token expired");
+        }
+
+        Person person = persons.findById(rec.personId())
+                .orElseThrow(() -> new IllegalStateException("shared person no longer exists"));
+
+        // collect wishlist ideas across all occasions for this person
+        List<Occasion> personOccasions = occasions.findByPersonId(person.id());
+
+        List<GiftIdea> items = personOccasions.stream()
+                .flatMap(o -> giftIdeas.findByOccasionId(o.id().value()).stream())
+                .filter(g -> g.status() == GiftStatus.IDEA || g.status() == GiftStatus.SHORTLISTED)
+                .collect(Collectors.toList());
+
+        return new SharedWishlistView(person, items);
     }
 }

@@ -5,11 +5,11 @@ import java.util.Objects;
 import java.util.UUID;
 
 public record GiftIdea(
-        UUID id,
-        UUID occasionId,
-        String title,
-        String description,
-        BigDecimal estimatedCost,
+        GiftIdeaId id,
+        OccasionId occasionId,
+        GiftTitle title,
+        GiftDescription description, // nullable
+        Money estimatedCost,
         GiftStatus status) {
     public GiftIdea {
         Objects.requireNonNull(id, "id must not be null");
@@ -17,27 +17,42 @@ public record GiftIdea(
         Objects.requireNonNull(title, "title must not be null");
         Objects.requireNonNull(estimatedCost, "estimatedCost must not be null");
         Objects.requireNonNull(status, "status must not be null");
-
-        String t = title.trim();
-        if (t.isEmpty())
-            throw new IllegalArgumentException("title must not be blank");
-        if (t.length() > 120)
-            throw new IllegalArgumentException("title must be <= 120 characters");
-
-        if (description != null && description.trim().length() > 500) {
-            throw new IllegalArgumentException("description must be <= 500 characters");
-        }
-
-        if (estimatedCost.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("estimatedCost must be >= 0");
-        }
+        // description nullable
     }
 
+    // Preferred factory
+    public static GiftIdea create(OccasionId occasionId, String title, String description, BigDecimal estimatedCost) {
+        return new GiftIdea(
+                GiftIdeaId.newId(),
+                occasionId,
+                GiftTitle.of(title),
+                GiftDescription.ofNullable(description),
+                Money.of(estimatedCost),
+                GiftStatus.IDEA);
+    }
+
+    // Compatibility factory (keeps old service code working)
     public static GiftIdea create(UUID occasionId, String title, String description, BigDecimal estimatedCost) {
-        return new GiftIdea(UUID.randomUUID(), occasionId, title, description, estimatedCost, GiftStatus.IDEA);
+        return create(OccasionId.of(occasionId), title, description, estimatedCost);
     }
 
     public GiftIdea withStatus(GiftStatus newStatus) {
+        Objects.requireNonNull(newStatus, "newStatus must not be null");
+        if (!this.status.canTransitionTo(newStatus)) {
+            throw new IllegalArgumentException("invalid status transition: " + this.status + " -> " + newStatus);
+        }
         return new GiftIdea(id, occasionId, title, description, estimatedCost, newStatus);
+    }
+
+    public GiftIdea withEstimatedCost(BigDecimal newCost) {
+        return new GiftIdea(id, occasionId, title, description, Money.of(newCost), status);
+    }
+
+    public GiftIdea withTitle(String newTitle) {
+        return new GiftIdea(id, occasionId, GiftTitle.of(newTitle), description, estimatedCost, status);
+    }
+
+    public GiftIdea withDescription(String newDescription) {
+        return new GiftIdea(id, occasionId, title, GiftDescription.ofNullable(newDescription), estimatedCost, status);
     }
 }

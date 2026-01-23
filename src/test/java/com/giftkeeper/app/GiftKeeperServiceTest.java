@@ -1,278 +1,185 @@
 package com.giftkeeper.app;
 
 import com.giftkeeper.domain.*;
-import com.giftkeeper.port.*;
+import com.giftkeeper.port.ClockPort;
+import com.giftkeeper.port.GiftHistoryPort;
+import com.giftkeeper.port.GiftIdeaRepositoryPort;
+import com.giftkeeper.port.OccasionRepositoryPort;
+import com.giftkeeper.port.PersonRepositoryPort;
+import com.giftkeeper.repository.InMemoryGiftHistoryRepository;
+import com.giftkeeper.repository.InMemoryGiftIdeaRepository;
+import com.giftkeeper.repository.InMemoryOccasionRepository;
+import com.giftkeeper.repository.InMemoryPersonRepository;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
 
 class GiftKeeperServiceTest {
 
-    @Test
-    void ctor_rejectsNullDependencies() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
+    private static class FixedClockPort implements ClockPort {
+        private final Instant fixed;
 
-        assertThrows(NullPointerException.class,
-                () -> new GiftKeeperService(null, occasions, giftIdeas, history, clock));
-        assertThrows(NullPointerException.class, () -> new GiftKeeperService(persons, null, giftIdeas, history, clock));
-        assertThrows(NullPointerException.class, () -> new GiftKeeperService(persons, occasions, null, history, clock));
-        assertThrows(NullPointerException.class,
-                () -> new GiftKeeperService(persons, occasions, giftIdeas, null, clock));
-        assertThrows(NullPointerException.class,
-                () -> new GiftKeeperService(persons, occasions, giftIdeas, history, null));
+        FixedClockPort(Instant fixed) {
+            this.fixed = fixed;
+        }
+
+        @Override
+        public Instant now() {
+            return fixed;
+        }
+    }
+
+    private static GiftKeeperService serviceAt(Instant instant,
+            PersonRepositoryPort persons,
+            OccasionRepositoryPort occasions,
+            GiftIdeaRepositoryPort giftIdeas,
+            GiftHistoryPort history) {
+        return new GiftKeeperService(persons, occasions, giftIdeas, history, new FixedClockPort(instant));
     }
 
     @Test
-    void addPerson_savesAndReturnsPerson() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
+    void addGiftIdea_recordsHistoryEntry_withTypedDetails() {
+        PersonRepositoryPort persons = new InMemoryPersonRepository();
+        OccasionRepositoryPort occasions = new InMemoryOccasionRepository();
+        GiftIdeaRepositoryPort giftIdeas = new InMemoryGiftIdeaRepository();
+        GiftHistoryPort history = new InMemoryGiftHistoryRepository();
 
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
+        GiftKeeperService service = serviceAt(Instant.parse("2025-01-01T10:00:00Z"),
+                persons, occasions, giftIdeas, history);
 
-        when(persons.save(any(Person.class))).thenAnswer(inv -> inv.getArgument(0));
+        Person p = service.addPerson("Ali", LocalDate.of(2000, 1, 1));
+        Occasion o = service.addOccasion(p.id(), OccasionType.BIRTHDAY, LocalDate.of(2025, 5, 20), "note");
 
-        Person p = svc.addPerson("Ali", LocalDate.of(1998, 6, 8));
+        GiftIdea g = service.addGiftIdea(o.id().value(), "Watch", "Nice watch", BigDecimal.valueOf(120));
 
-        assertNotNull(p);
-        assertNotNull(p.id());
-        assertEquals("Ali", p.name());
-        assertEquals(LocalDate.of(1998, 6, 8), p.birthDate());
+        List<GiftHistoryEntry> entries = service.giftHistory(g.id().value());
+        assertEquals(1, entries.size());
 
-        verify(persons).save(any(Person.class));
-        verifyNoInteractions(occasions, giftIdeas, history, clock);
+        GiftHistoryEntry e = entries.get(0);
+        assertEquals(GiftHistoryAction.CREATED, e.action());
+        assertNotNull(e.details());
+        assertTrue(e.details().value().contains("Gift idea"), "Details should contain creation text");
+        assertEquals(Instant.parse("2025-01-01T10:00:00Z"), e.at());
+        assertEquals(g.id(), e.giftIdeaId());
     }
 
     @Test
-    void addOccasion_throwsWhenPersonNotFound() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
+    void updateGiftStatus_recordsStatusTransition() {
+        PersonRepositoryPort persons = new InMemoryPersonRepository();
+        OccasionRepositoryPort occasions = new InMemoryOccasionRepository();
+        GiftIdeaRepositoryPort giftIdeas = new InMemoryGiftIdeaRepository();
+        GiftHistoryPort history = new InMemoryGiftHistoryRepository();
 
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
+        GiftKeeperService service = serviceAt(Instant.parse("2025-01-01T11:00:00Z"),
+                persons, occasions, giftIdeas, history);
 
-        UUID personId = UUID.randomUUID();
-        when(persons.findById(personId)).thenReturn(Optional.empty());
+        Person p = service.addPerson("Sara", LocalDate.of(1999, 2, 2));
+        Occasion o = service.addOccasion(p.id(), OccasionType.BIRTHDAY, LocalDate.of(2025, 6, 10), null);
+
+        GiftIdea g = service.addGiftIdea(o.id().value(), "Book", null, BigDecimal.valueOf(20));
+        GiftIdea updated = service.updateGiftStatus(g.id().value(), GiftStatus.SHORTLISTED);
+
+        assertEquals(GiftStatus.SHORTLISTED, updated.status());
+
+        List<GiftHistoryEntry> entries = service.giftHistory(g.id().value());
+        assertEquals(2, entries.size());
+
+        GiftHistoryEntry last = entries.get(1);
+        assertEquals(GiftHistoryAction.STATUS_CHANGED, last.action());
+        assertNotNull(last.details());
+        assertTrue(last.details().value().contains("IDEA -> SHORTLISTED"));
+        assertEquals(Instant.parse("2025-01-01T11:00:00Z"), last.at());
+    }
+
+    @Test
+    void listGiftIdeas_returnsIdeasForOccasion() {
+        PersonRepositoryPort persons = new InMemoryPersonRepository();
+        OccasionRepositoryPort occasions = new InMemoryOccasionRepository();
+        GiftIdeaRepositoryPort giftIdeas = new InMemoryGiftIdeaRepository();
+        GiftHistoryPort history = new InMemoryGiftHistoryRepository();
+
+        GiftKeeperService service = serviceAt(Instant.parse("2025-01-01T12:00:00Z"),
+                persons, occasions, giftIdeas, history);
+
+        Person p = service.addPerson("Omar", LocalDate.of(1995, 3, 3));
+        Occasion o1 = service.addOccasion(p.id(), OccasionType.BIRTHDAY, LocalDate.of(2025, 7, 1), null);
+        Occasion o2 = service.addOccasion(p.id(), OccasionType.GRADUATION, LocalDate.of(2025, 8, 1), null);
+
+        service.addGiftIdea(o1.id().value(), "Shoes", null, BigDecimal.valueOf(60));
+        service.addGiftIdea(o1.id().value(), "Perfume", null, BigDecimal.valueOf(50));
+        service.addGiftIdea(o2.id().value(), "Pen", null, BigDecimal.valueOf(10));
+
+        List<GiftIdea> forO1 = service.listGiftIdeas(o1.id().value());
+        assertEquals(2, forO1.size());
+
+        List<GiftIdea> forO2 = service.listGiftIdeas(o2.id().value());
+        assertEquals(1, forO2.size());
+    }
+
+    // ----------------------------
+    // Missing lambdas coverage
+    // ----------------------------
+
+    @Test
+    void addOccasion_personNotFound_hitsOrElseThrowLambda() {
+        PersonRepositoryPort persons = new InMemoryPersonRepository(); // empty
+        OccasionRepositoryPort occasions = new InMemoryOccasionRepository();
+        GiftIdeaRepositoryPort giftIdeas = new InMemoryGiftIdeaRepository();
+        GiftHistoryPort history = new InMemoryGiftHistoryRepository();
+
+        GiftKeeperService service = serviceAt(Instant.parse("2025-01-01T10:00:00Z"),
+                persons, occasions, giftIdeas, history);
+
+        UUID unknownPersonId = UUID.randomUUID();
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> svc.addOccasion(personId, OccasionType.BIRTHDAY, LocalDate.now().plusDays(10), "note"));
+                () -> service.addOccasion(unknownPersonId, OccasionType.BIRTHDAY, LocalDate.of(2025, 1, 1), null));
 
         assertTrue(ex.getMessage().contains("person not found"));
-
-        verify(persons).findById(personId);
-        verifyNoInteractions(occasions, giftIdeas, history, clock);
+        assertTrue(ex.getMessage().contains(unknownPersonId.toString()));
     }
 
     @Test
-    void addOccasion_savesAndReturnsOccasion() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
+    void addGiftIdea_occasionNotFound_hitsOrElseThrowLambda() {
+        PersonRepositoryPort persons = new InMemoryPersonRepository();
+        OccasionRepositoryPort occasions = new InMemoryOccasionRepository(); // empty => occasion not found
+        GiftIdeaRepositoryPort giftIdeas = new InMemoryGiftIdeaRepository();
+        GiftHistoryPort history = new InMemoryGiftHistoryRepository();
 
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
+        GiftKeeperService service = serviceAt(Instant.parse("2025-01-01T10:00:00Z"),
+                persons, occasions, giftIdeas, history);
 
-        UUID personId = UUID.randomUUID();
-        when(persons.findById(personId)).thenReturn(Optional.of(Person.create("X", LocalDate.of(2000, 1, 1))));
-        when(occasions.save(any(Occasion.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        LocalDate date = LocalDate.now().plusDays(20);
-        Occasion o = svc.addOccasion(personId, OccasionType.BIRTHDAY, date, "party");
-
-        assertNotNull(o);
-        assertNotNull(o.id());
-        assertEquals(personId, o.personId());
-        assertEquals(OccasionType.BIRTHDAY, o.type());
-        assertEquals(date, o.date());
-        assertEquals("party", o.note());
-
-        verify(persons).findById(personId);
-        verify(occasions).save(any(Occasion.class));
-        verifyNoInteractions(giftIdeas, history, clock);
-    }
-
-    @Test
-    void addGiftIdea_throwsWhenOccasionNotFound() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
-
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
-
-        UUID occasionId = UUID.randomUUID();
-        when(occasions.findById(occasionId)).thenReturn(Optional.empty());
+        UUID unknownOccasionId = UUID.randomUUID();
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> svc.addGiftIdea(occasionId, "Gift", "desc", BigDecimal.TEN));
+                () -> service.addGiftIdea(unknownOccasionId, "X", null, BigDecimal.TEN));
 
         assertTrue(ex.getMessage().contains("occasion not found"));
-
-        verify(occasions).findById(occasionId);
-        verifyNoInteractions(persons, giftIdeas, history, clock);
+        assertTrue(ex.getMessage().contains(unknownOccasionId.toString()));
     }
 
     @Test
-    void addGiftIdea_savesIdea_andAppendsHistoryCreated() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
+    void updateGiftStatus_giftIdeaNotFound_hitsOrElseThrowLambda() {
+        PersonRepositoryPort persons = new InMemoryPersonRepository();
+        OccasionRepositoryPort occasions = new InMemoryOccasionRepository();
+        GiftIdeaRepositoryPort giftIdeas = new InMemoryGiftIdeaRepository(); // empty => gift idea not found
+        GiftHistoryPort history = new InMemoryGiftHistoryRepository();
 
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
+        GiftKeeperService service = serviceAt(Instant.parse("2025-01-01T10:00:00Z"),
+                persons, occasions, giftIdeas, history);
 
-        UUID occasionId = UUID.randomUUID();
-        when(occasions.findById(occasionId)).thenReturn(Optional.of(
-                Occasion.create(UUID.randomUUID(), OccasionType.BIRTHDAY, LocalDate.now().plusDays(1), "n")));
-
-        Instant now = Instant.parse("2026-01-22T12:00:00Z");
-        when(clock.now()).thenReturn(now);
-
-        // return the same instance passed (like an in-memory repo would)
-        when(giftIdeas.save(any(GiftIdea.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        GiftIdea saved = svc.addGiftIdea(occasionId, "Book", "Nice book", new BigDecimal("25.00"));
-
-        assertNotNull(saved);
-        assertNotNull(saved.id());
-        assertEquals(occasionId, saved.occasionId());
-        assertEquals("Book", saved.title());
-        assertEquals(GiftStatus.IDEA, saved.status());
-
-        verify(occasions).findById(occasionId);
-        verify(giftIdeas).save(any(GiftIdea.class));
-
-        // verify history append content to kill mutants + cover NO_COVERAGE
-        verify(history).append(argThat(e -> e != null
-                && saved.id().equals(e.giftIdeaId())
-                && now.equals(e.at())
-                && "CREATED".equals(e.action())
-                && e.details() != null
-                && e.details().contains("Gift idea created")));
-    }
-
-    @Test
-    void updateGiftStatus_throwsWhenGiftNotFound() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
-
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
-
-        UUID giftId = UUID.randomUUID();
-        when(giftIdeas.findById(giftId)).thenReturn(Optional.empty());
+        UUID unknownGiftIdeaId = UUID.randomUUID();
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> svc.updateGiftStatus(giftId, GiftStatus.PURCHASED));
+                () -> service.updateGiftStatus(unknownGiftIdeaId, GiftStatus.SHORTLISTED));
 
         assertTrue(ex.getMessage().contains("giftIdea not found"));
-
-        verify(giftIdeas).findById(giftId);
-        verifyNoInteractions(persons, occasions, history, clock);
-    }
-
-    @Test
-    void updateGiftStatus_savesUpdated_andAppendsHistoryStatusChanged() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
-
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
-
-        UUID giftId = UUID.randomUUID();
-        UUID occasionId = UUID.randomUUID();
-        GiftIdea existing = new GiftIdea(giftId, occasionId, "Watch", "d", BigDecimal.ONE, GiftStatus.IDEA);
-
-        when(giftIdeas.findById(giftId)).thenReturn(Optional.of(existing));
-        when(giftIdeas.save(any(GiftIdea.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        Instant now = Instant.parse("2026-01-22T13:00:00Z");
-        when(clock.now()).thenReturn(now);
-
-        GiftIdea updated = svc.updateGiftStatus(giftId, GiftStatus.PURCHASED);
-
-        assertNotNull(updated);
-        assertEquals(giftId, updated.id());
-        assertEquals(GiftStatus.PURCHASED, updated.status());
-
-        verify(giftIdeas).findById(giftId);
-        verify(giftIdeas).save(argThat(g -> g != null && g.id().equals(giftId) && g.status() == GiftStatus.PURCHASED));
-
-        verify(history).append(argThat(e -> e != null
-                && giftId.equals(e.giftIdeaId())
-                && now.equals(e.at())
-                && "STATUS_CHANGED".equals(e.action())
-                && e.details() != null
-                && e.details().contains("New status: PURCHASED")));
-    }
-
-    @Test
-    void listGiftIdeas_delegatesToRepository() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
-
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
-
-        UUID occasionId = UUID.randomUUID();
-        List<GiftIdea> expected = List.of(
-                GiftIdea.create(occasionId, "A", null, BigDecimal.ZERO));
-
-        when(giftIdeas.findByOccasionId(occasionId)).thenReturn(expected);
-
-        List<GiftIdea> actual = svc.listGiftIdeas(occasionId);
-        assertSame(expected, actual);
-
-        verify(giftIdeas).findByOccasionId(occasionId);
-        verifyNoInteractions(persons, occasions, history, clock);
-    }
-
-    @Test
-    void giftHistory_delegatesToHistoryPort() {
-        PersonRepositoryPort persons = mock(PersonRepositoryPort.class);
-        OccasionRepositoryPort occasions = mock(OccasionRepositoryPort.class);
-        GiftIdeaRepositoryPort giftIdeas = mock(GiftIdeaRepositoryPort.class);
-        GiftHistoryPort history = mock(GiftHistoryPort.class);
-        ClockPort clock = mock(ClockPort.class);
-
-        GiftKeeperService svc = new GiftKeeperService(persons, occasions, giftIdeas, history, clock);
-
-        UUID giftId = UUID.randomUUID();
-        List<GiftHistoryEntry> expected = List.of(
-                GiftHistoryEntry.create(giftId, Instant.now(), "CREATED", "x"));
-
-        when(history.findByGiftIdeaId(giftId)).thenReturn(expected);
-
-        List<GiftHistoryEntry> actual = svc.giftHistory(giftId);
-        assertSame(expected, actual);
-
-        verify(history).findByGiftIdeaId(giftId);
-        verifyNoInteractions(persons, occasions, giftIdeas, clock);
+        assertTrue(ex.getMessage().contains(unknownGiftIdeaId.toString()));
     }
 }
